@@ -1,0 +1,90 @@
+trigger:
+  branches:
+    include:
+      - main
+      - hml
+      - dev
+      - dev-test
+
+resources:
+  - repo: self
+
+variables:
+  - group: terraform-dev-test-infra
+  - name: envAlias
+    ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+      value: 'dev-test'
+    ${{ elseif eq(variables['Build.SourceBranch'], 'refs/heads/hml') }}:
+      value: 'hml'
+    ${{ elseif eq(variables['Build.SourceBranch'], 'refs/heads/dev-test') }}:
+      value: 'dev-test'
+    ${{ else }}:
+      value: 'dev-test'
+
+  - name: backendServiceArm
+    ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+      value: 'ed-svc-prod-azuredevops-Edge-Descomissionamento-Sensedia'
+    ${{ elseif eq(variables['Build.SourceBranch'], 'refs/heads/hml') }}:
+      value: 'ed-svc-hml-azuredevops-Edge-Descomissionamento-Sensedia'
+    ${{ else }}:
+      value: 'ed-svc-dev-azuredevops-Edge-Descomissionamento-Sensedia'
+
+stages:
+- stage: PlanAndApply
+  displayName: "Terraform Plan & Apply"
+  jobs:
+  - job: TerraformJob
+    displayName: "Run Plan & Apply in One Job"
+    pool:
+      vmImage: 'ubuntu-latest'
+    steps:
+      - task: TerraformInstaller@0
+        displayName: "Instalar Terraform"
+        inputs:
+          terraformVersion: '1.5.6'
+
+      - script: |
+          echo ">>> Verificando PATH..."
+          echo $PATH
+          which terraform
+        displayName: "Verificar PATH e Terraform"
+
+      - script: |
+          terraform init
+        displayName: "Terraform init (local state)"
+
+      - script: ls -lah
+        displayName: "Listar arquivos na raiz do repositório"
+        workingDirectory: '$(System.DefaultWorkingDirectory)'
+  
+      - task: TerraformTaskV2@2
+        displayName: "Terraform plan"
+        inputs:
+          provider: 'azurerm'
+          command: 'plan'
+          workingDirectory: '$(System.DefaultWorkingDirectory)'
+          commandOptions: >
+            -input=false
+            -var-file="ci.auto.tfvars"
+            -out main.tfplan
+          environmentServiceNameAzureRM: ed-svc-dev-azuredevops-Edge-Descomissionamento-Sensedia
+
+      - task: TerraformTaskV2@2
+        displayName: "Terraform apply"
+        inputs:
+          provider: 'azurerm'
+          command: 'apply'
+          workingDirectory: '$(System.DefaultWorkingDirectory)'
+          commandOptions: '-input=false main.tfplan'
+          environmentServiceNameAzureRM: $(backendServiceArm)
+
+      # - task: TerraformTaskV2@2
+      #   displayName: "Terraform destroy"
+      #   inputs:
+      #     provider: 'azurerm'
+      #     command: 'destroy'
+      #     workingDirectory: '$(System.DefaultWorkingDirectory)'
+      #     commandOptions: '-auto-approve'
+      #     environmentServiceNameAzureRM: $(backendServiceArm)
+
+

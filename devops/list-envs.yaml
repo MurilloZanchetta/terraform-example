@@ -1,0 +1,66 @@
+trigger: none
+
+variables:
+  ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/prd') }}:
+    envAlias: 'prd'
+    subscription: 'b5a427bd-21a2-4c10-af01-9443d586d508'
+    backendServiceArm: 'ed-svc-dev-azuredevops-Edge-Descomissionamento-Sensedia'
+
+  ${{ elseif eq(variables['Build.SourceBranch'], 'refs/heads/hml') }}:
+    envAlias: 'hml'
+    subscription: 'b5a427bd-21a2-4c10-af01-9443d586d508'
+    backendServiceArm: 'ed-svc-dev-azuredevops-Edge-Descomissionamento-Sensedia'
+
+  ${{ elseif eq(variables['Build.SourceBranch'], 'refs/heads/dev') }}:
+    envAlias: 'dev'
+    subscription: 'b5a427bd-21a2-4c10-af01-9443d586d508'
+    backendServiceArm: 'ed-svc-dev-azuredevops-Edge-Descomissionamento-Sensedia'
+    
+  ${{ else }}:
+    envAlias: 'dev-test'
+    subscription: 'b5a427bd-21a2-4c10-af01-9443d586d508'
+    backendServiceArm: 'ed-svc-dev-azuredevops-Edge-Descomissionamento-Sensedia'
+
+stages:
+- stage: ConfigureAppSettings
+  displayName: "Configurar Variáveis de Ambiente"
+  jobs:
+    - job: ApplyAppSettings
+      displayName: "Aplicar App Settings via Azure CLI"
+      pool:
+        vmImage: 'ubuntu-latest'
+      steps:
+        - task: AzureCLI@2
+          displayName: "Aplicar variáveis de ambiente"
+          inputs:
+            azureSubscription: $(backendServiceArm)
+            scriptType: 'bash'
+            scriptLocation: 'inlineScript'
+            inlineScript: |
+              set -e
+
+              echo "=== Recuperando informações para o ambiente: $(envAlias) ==="
+
+              export resourceGroup="ed-$(envAlias)-rg-cmer-portal-prog"
+              export storageAccount="ed$(envAlias)stg-cmer-portal-prog001"
+
+              echo ">>> Storage Connection String e Chave"
+              export storage_connection=$(az storage account show-connection-string \
+                --resource-group $resourceGroup \
+                --name $storageAccount \
+                --query connectionString -o tsv)
+
+              export storage_key=$(az storage account keys list \
+                --account-name $storageAccount \
+                --resource-group $resourceGroup \
+                --query "[0].value" -o tsv)
+
+              echo ""
+              echo ">>> Verificando valores retornados:"
+              echo "storage_connection: $storage_connection"
+              echo "storage_key: $storage_key"
+
+              if [ -z "$storage_connection" ] || [ -z "$storage_key" ]; then
+                echo "Erro: Variáveis de storage não foram definidas corretamente."
+                exit 1
+              fi
